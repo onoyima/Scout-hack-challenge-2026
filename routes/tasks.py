@@ -2,7 +2,7 @@ import logging
 
 from flask import Blueprint, jsonify, request, session
 
-from services.campaigns import get_campaigns
+from services.campaigns import get_campaign, get_campaigns
 from services.country_service import get_countries, resolve_country
 from services.property_catalog import resolve_label_language, validate_selection
 from services.sparql_builder import QUERY_LIMIT, build_query
@@ -254,9 +254,7 @@ def run_campaign(campaign_id):
 
     try:
 
-        campaigns = get_campaigns()
-        campaign = next((c for c in campaigns if c["id"] == campaign_id), None)
-
+        campaign = get_campaign(campaign_id)
         if not campaign:
             return jsonify({"error": "Campaign not found"}), 404
 
@@ -325,10 +323,7 @@ def run_campaign(campaign_id):
 @task_routes.route("/campaign/<campaign_id>/refresh", methods=["POST"])
 def refresh_campaign(campaign_id):
     try:
-        campaign = next(
-            (item for item in get_campaigns() if item["id"] == campaign_id),
-            None,
-        )
+        campaign = get_campaign(campaign_id)
         if campaign is None:
             return jsonify({"error": "Campaign not found"}), 404
 

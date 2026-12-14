@@ -3,7 +3,14 @@ import sqlite3
 from pathlib import Path
 
 from database.seed_campaigns import seed_campaigns
-from services.campaigns import get_campaigns
+from services.campaigns import (
+    create_campaign,
+    get_campaign,
+    get_campaigns,
+    set_campaign_publication,
+    update_campaign,
+    validate_campaign_update,
+)
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -70,3 +77,71 @@ def test_campaign_import_preserves_maintainer_edits(temp_db):
     assert edited["name"] == "Maintainer version"
     assert edited["description"] == "An edited description."
     assert edited["task_types"] == ["missing_birthdate"]
+
+def test_campaign_data_access_layer_crud_and_state_changes(temp_db):
+    campaign_id = create_campaign(
+        {
+            "name": "Data Access Campaign",
+            "description": "Created through the data access layer.",
+            "country": "Nigeria",
+            "geographic_scope": "Nigeria",
+            "topic": "musicians",
+            "task_types": ["missing_birthdate"],
+        },
+        creator="Trusted Editor",
+    )
+
+    created = get_campaign(campaign_id, include_unpublished=True)
+    assert created["id"] == campaign_id
+    assert created["status"] == "draft"
+    assert created["is_published"] is False
+    assert created["revision"] == 1
+
+    updated = update_campaign(
+        campaign_id,
+        expected_revision=1,
+        changes={
+            "name": "Data Access Campaign Updated",
+            "description": "Updated through the data access layer.",
+            "country": "Nigeria",
+            "geographic_scope": "Nigeria",
+            "topic": "musicians",
+            "task_types": ["missing_birthdate", "missing_genre"],
+        },
+        updater="Trusted Editor",
+    )
+    assert updated["status"] == "updated"
+    assert updated["revision"] == 2
+
+    refreshed = get_campaign(campaign_id, include_unpublished=True)
+    assert refreshed["name"] == "Data Access Campaign Updated"
+    assert refreshed["task_types"] == ["missing_birthdate", "missing_genre"]
+    assert refreshed["updated_by"] == "Trusted Editor"
+
+    published = set_campaign_publication(campaign_id, True, "Trusted Editor")
+    assert published == {"is_published": True, "changed": True}
+    assert get_campaign(campaign_id)["status"] == "published"
+
+    unpublished = set_campaign_publication(campaign_id, False, "Trusted Editor")
+    assert unpublished == {"is_published": False, "changed": True}
+    hidden = get_campaign(campaign_id, include_unpublished=True)
+    assert hidden["status"] == "unpublished"
+    assert get_campaign(campaign_id) is None
+
+
+def test_campaign_data_access_layer_rejects_stale_updates(temp_db):
+    campaign = get_campaign("nigerian_musicians", include_unpublished=True)
+    changes = validate_campaign_update({
+        "name": campaign["name"],
+        "description": campaign["description"],
+        "country": campaign["country"],
+        "geographic_scope": campaign["geographic_scope"],
+        "topic": campaign["topic"],
+        "task_types": campaign["task_types"],
+    })
+
+    first = update_campaign(campaign["id"], campaign["revision"], changes, "Trusted Editor")
+    stale = update_campaign(campaign["id"], campaign["revision"], changes, "Trusted Editor")
+
+    assert first["status"] == "updated"
+    assert stale == {"status": "stale"}

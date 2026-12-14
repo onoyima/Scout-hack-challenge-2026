@@ -23,6 +23,7 @@ from routes.language import language_routes
 from routes.tasks import task_routes
 from services.campaigns import (
     create_campaign,
+    get_campaign,
     get_campaign_publication_history,
     get_campaigns,
     get_campaign_task_estimate,
@@ -273,8 +274,7 @@ def edit_campaign(campaign_id):
     if response is not None:
         return response
 
-    campaigns = get_campaigns(include_unpublished=True)
-    campaign = next((item for item in campaigns if item["id"] == campaign_id), None)
+    campaign = get_campaign(campaign_id, include_unpublished=True)
     if campaign is None:
         abort(404)
 
@@ -361,11 +361,7 @@ def preview_campaign(campaign_id):
     _, response = _require_campaign_maintainer()
     if response is not None:
         return response
-    campaign = next(
-        (item for item in get_campaigns(include_unpublished=True)
-         if item["id"] == campaign_id),
-        None,
-    )
+    campaign = get_campaign(campaign_id, include_unpublished=True)
     if campaign is None:
         abort(404)
     if request.method == "GET":
@@ -436,10 +432,7 @@ def change_campaign_publication(campaign_id):
 
 @app.route("/campaigns/<campaign_id>")
 def campaign_detail(campaign_id):
-    campaign = next(
-        (item for item in get_campaigns() if item["id"] == campaign_id),
-        None,
-    )
+    campaign = get_campaign(campaign_id)
     if campaign is None:
         abort(404)
     return render_template("campaign_detail.html", campaign=campaign)

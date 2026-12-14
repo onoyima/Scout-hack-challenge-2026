@@ -23,28 +23,7 @@ def is_campaign_maintainer(username):
     return username.strip().casefold() in maintainers
 
 
-def get_campaigns(status=None, search=None, include_unpublished=False):
-    ensure_schema()
-    with closing(get_connection()) as conn:
-        has_campaigns = conn.execute(
-            "SELECT EXISTS(SELECT 1 FROM campaigns)"
-        ).fetchone()[0]
-    if not has_campaigns:
-        seed_campaigns()
-
-    with closing(get_connection()) as conn:
-        rows = conn.execute(
-            f"""
-            SELECT c.id, c.name, c.description, c.country, c.geographic_scope,
-                   c.topic, c.status, c.is_published, c.updated_at, c.updated_by,
-                   c.revision, t.task_type
-            FROM campaigns AS c
-            LEFT JOIN campaign_task_types AS t ON t.campaign_id = c.id
-            {" " if include_unpublished else "WHERE c.is_published = 1"}
-            ORDER BY c.position, t.position
-            """
-        ).fetchall()
-
+def _campaign_from_rows(rows, include_unpublished=False):
     campaigns_by_id = {}
     for row in rows:
         campaign = campaigns_by_id.get(row["id"])
@@ -71,6 +50,32 @@ def get_campaigns(status=None, search=None, include_unpublished=False):
     campaigns = list(campaigns_by_id.values())
     if not campaign_task_types_are_valid(campaigns):
         raise ValueError("A campaign uses a task type that is not applicable")
+    return campaigns
+
+
+def get_campaigns(status=None, search=None, include_unpublished=False):
+    ensure_schema()
+    with closing(get_connection()) as conn:
+        has_campaigns = conn.execute(
+            "SELECT EXISTS(SELECT 1 FROM campaigns)"
+        ).fetchone()[0]
+    if not has_campaigns:
+        seed_campaigns()
+
+    with closing(get_connection()) as conn:
+        rows = conn.execute(
+            f"""
+            SELECT c.id, c.name, c.description, c.country, c.geographic_scope,
+                   c.topic, c.status, c.is_published, c.updated_at, c.updated_by,
+                   c.revision, t.task_type
+            FROM campaigns AS c
+            LEFT JOIN campaign_task_types AS t ON t.campaign_id = c.id
+            {" " if include_unpublished else "WHERE c.is_published = 1"}
+            ORDER BY c.position, t.position
+            """
+        ).fetchall()
+
+    campaigns = _campaign_from_rows(rows, include_unpublished=include_unpublished)
 
     if status in VALID_CAMPAIGN_STATUSES:
         campaigns = [campaign for campaign in campaigns if campaign["status"] == status]
@@ -83,6 +88,36 @@ def get_campaigns(status=None, search=None, include_unpublished=False):
             or search_text in campaign["description"].casefold()
         ]
     return campaigns
+
+
+def get_campaign(campaign_id, include_unpublished=False):
+    ensure_schema()
+    with closing(get_connection()) as conn:
+        has_campaigns = conn.execute(
+            "SELECT EXISTS(SELECT 1 FROM campaigns)"
+        ).fetchone()[0]
+    if not has_campaigns:
+        seed_campaigns()
+
+    with closing(get_connection()) as conn:
+        rows = conn.execute(
+            f"""
+            SELECT c.id, c.name, c.description, c.country, c.geographic_scope,
+                   c.topic, c.status, c.is_published, c.updated_at, c.updated_by,
+                   c.revision, t.task_type
+            FROM campaigns AS c
+            LEFT JOIN campaign_task_types AS t ON t.campaign_id = c.id
+            WHERE c.id = ?
+            {" " if include_unpublished else "AND c.is_published = 1"}
+            ORDER BY t.position
+            """,
+            (campaign_id,),
+        ).fetchall()
+
+    if not rows:
+        return None
+    campaigns = _campaign_from_rows(rows, include_unpublished=include_unpublished)
+    return campaigns[0] if campaigns else None
 
 
 def get_campaign_task_estimate(campaign):
